@@ -1,130 +1,23 @@
-let latest = null;
-const status = document.getElementById('status');
-const autoButton = document.getElementById('auto');
-const scanButton = document.getElementById('scan');
-const exportButton = document.getElementById('export');
-const copyButton = document.getElementById('copy');
-const capturedEl = document.getElementById('captured');
-const qualityEl = document.getElementById('qualityValue');
-const scoreEl = document.getElementById('score');
-const accuracyEl = document.getElementById('accuracy');
-const qualityBox = document.getElementById('quality');
-const warningsEl = document.getElementById('warnings');
-const detailsEl = document.getElementById('details');
-
-function setStatus(message) { status.textContent = message; }
-
-function activeTab() {
-  return chrome.tabs.query({ active: true, currentWindow: true }).then(tabs => tabs[0]);
+let latest=null, tabId=null, manual=false, polling=false;
+const $=id=>document.getElementById(id);
+function status(s){$('status').textContent=s;}
+function show(r){
+  if(!manual||r.running){latest=r.data;manual=false;status(r.message||'Ready.');}
+  $('exam').disabled=!!r.running;$('enrich').disabled=!!r.running;$('auto').disabled=!!r.running;$('scan').disabled=!!r.running;$('stop').disabled=!r.running;
+  $('export').disabled=!latest?.count;$('copy').disabled=!latest?.count;
 }
-
-function validTestbookTab(tab) {
-  return !!tab?.id && /^https:\/\/(.*\.)?testbook\.com\//i.test(tab.url || '');
+async function send(type){
+  if(tabId==null){const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(!tab?.id||!/^https:\/\/(?:[^/]+\.)?testbook\.com\//i.test(tab.url||''))throw new Error('Open a completed Testbook review page first.');tabId=tab.id;}
+  const r=await chrome.tabs.sendMessage(tabId,{type,category:$("exam").value});if(!r?.ok)throw new Error(r?.error||'No response. Reload the Testbook page after installing the extension.');return r;
 }
+async function poll(){if(polling)return;polling=true;try{show(await send('GET_SCAN_STATUS'));}catch(e){status(e.message);}finally{polling=false;}}
+$('auto').onclick=async()=>{try{manual=false;show(await send('AUTO_EXTRACT_TEST'));}catch(e){status(e.message);}};
+$('stop').onclick=async()=>{try{show(await send('STOP_SCAN'));}catch(e){status(e.message);}};
+$('scan').onclick=async()=>{try{const r=await send('EXTRACT_TEST');manual=true;latest=r.data;status(`Captured ${latest.count} visible question(s).`);$('export').disabled=!latest.count;$('copy').disabled=!latest.count;}catch(e){status(e.message);}};
+$('export').onclick=async()=>{if(!latest?.count)return;const url=URL.createObjectURL(new Blob([JSON.stringify(latest,null,2)],{type:'application/json'}));try{await chrome.downloads.download({url,filename:`testbook-${latest.complete?'complete':'partial'}-${Date.now()}.json`,saveAs:true});}catch(e){status(e.message);}finally{setTimeout(()=>URL.revokeObjectURL(url),30000);}};
+$('copy').onclick=async()=>{if(!latest?.count)return;try{await navigator.clipboard.writeText(['Analyze this completed SSC CHSL mock attempt. Separate correct, incorrect, skipped and unknown statuses. Use +2/-0.5 scoring only where results are verified. Report coverage and missing records; do not infer missing results. Identify weak topics and likely error causes (label them hypotheses), and prioritize revision. Flag visual questions that need manual inspection.','',JSON.stringify(latest,null,2)].join('\n'));status('Copied AI analysis prompt. Paste it into ChatGPT.');}catch(e){status(e.message);}};
+void poll();setInterval(poll,1200);
 
-function showData(data) {
-  latest = data;
-  const extraction = data?.extraction || {};
-  const performance = data?.performance || {};
-  const expected = extraction.expectedQuestions;
-  const captured = extraction.capturedQuestions ?? data?.count ?? 0;
+$("dashboard").onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL("dashboard.html")});
 
-  capturedEl.textContent = expected ? `${captured}/${expected}` : String(captured);
-  qualityEl.textContent = extraction.qualityScore != null ? `${extraction.qualityScore}%` : '—';
-  scoreEl.textContent = performance.score != null
-    ? `${performance.score}${performance.maxMarks != null ? `/${performance.maxMarks}` : ''}`
-    : '—';
-  accuracyEl.textContent = performance.accuracyPercent != null ? `${performance.accuracyPercent}%` : '—';
-
-  if (extraction.qualityScore != null) {
-    qualityBox.textContent = `Data quality: ${extraction.qualityScore}%\nAnswer coverage: ${extraction.answerCoveragePercent ?? '—'}%\nTiming coverage: ${extraction.timingCoveragePercent ?? '—'}%`;
-  } else {
-    qualityBox.textContent = 'Extraction completed, but no quality score was reported.';
-  }
-
-  const warnings = extraction.warnings || [];
-  warningsEl.textContent = warnings.length ? `⚠️ ${warnings.join('\n⚠️ ')}` : '✓ No extraction warnings.';
-
-  const sections = (data?.sections || []).map(s => `${s.name}: ${s.questionCount} Q | ${s.correct ?? 0} correct | ${s.incorrect ?? 0} wrong`).join('\n');
-  const missing = extraction.missingQuestionNumbers?.length ? `Missing: ${extraction.missingQuestionNumbers.join(', ')}` : 'Missing: none detected';
-  detailsEl.textContent = `Schema: ${data?.schemaVersion || 'unknown'}\nQuestions: ${captured}\n${missing}\nSections:\n${sections || 'No section metadata detected.'}`;
-
-  exportButton.disabled = !latest;
-  copyButton.disabled = !latest;
-}
-
-async function scanCurrentPage() {
-  const tab = await activeTab();
-  if (!validTestbookTab(tab)) throw new Error('Open the Testbook completed-test page first.');
-  const response = await chrome.tabs.sendMessage(tab.id, { type: 'EXTRACT_TEST' });
-  if (!response?.ok) throw new Error(response?.error || 'Extraction failed');
-  showData(response.data);
-  return response.data;
-}
-
-scanButton.addEventListener('click', async () => {
-  try {
-    setStatus('Scanning current page...');
-    const data = await scanCurrentPage();
-    setStatus(`Scan complete. Captured ${data.count} question record(s).`);
-  } catch (error) {
-    setStatus(`Could not scan this page.\n${error.message}`);
-  }
-});
-
-autoButton.addEventListener('click', async () => {
-  autoButton.disabled = true;
-  scanButton.disabled = true;
-  setStatus('Starting automatic scan...\nKeep the Testbook tab open.');
-  try {
-    const tab = await activeTab();
-    if (!validTestbookTab(tab)) throw new Error('Open the Testbook completed-test page first.');
-    const response = await chrome.tabs.sendMessage(tab.id, { type: 'AUTO_EXTRACT_TEST' });
-    if (!response?.ok) throw new Error(response?.error || 'Automatic scan failed');
-    showData(response.data);
-    const warnings = response.data?.extraction?.warnings?.length || 0;
-    setStatus(`DONE. Captured ${response.data.count} question(s).${warnings ? `\n${warnings} warning(s) — inspect the report.` : '\nNo extraction warnings.'}`);
-  } catch (error) {
-    setStatus(`Automatic scan stopped.\n${error.message}`);
-  } finally {
-    autoButton.disabled = false;
-    scanButton.disabled = false;
-  }
-});
-
-chrome.runtime.onMessage.addListener(message => {
-  if (message?.type === 'AUTO_PROGRESS') {
-    const p = message.progress || {};
-    setStatus(`Scanning automatically...\nQuestion ${p.questionNumber || '—'}\nCaptured: ${p.done || 0}${p.section ? `\nSection: ${p.section}` : ''}`);
-  }
-});
-
-exportButton.addEventListener('click', () => {
-  if (!latest) return;
-  const blob = new Blob([JSON.stringify(latest, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  chrome.downloads.download({
-    url,
-    filename: `testbook-analysis-v1.5-${Date.now()}.json`,
-    saveAs: true
-  }, () => setTimeout(() => URL.revokeObjectURL(url), 5000));
-});
-
-copyButton.addEventListener('click', async () => {
-  if (!latest) return;
-  const prompt = [
-    'Analyze this Testbook mock-test dataset for an SSC student.',
-    'Use only the supplied data. Do not invent missing values.',
-    'Separate observed facts from inference.',
-    'Analyze overall performance, section performance, question-level mistakes, timing, repeated patterns, weak topics when identifiable, and concrete next-study actions.',
-    'Return a structured analysis suitable for later storage in Notion.',
-    '',
-    JSON.stringify(latest, null, 2)
-  ].join('\n');
-  try {
-    await navigator.clipboard.writeText(prompt);
-    setStatus('AI-ready dataset + analysis instructions copied.');
-  } catch (error) {
-    setStatus(`Could not copy to clipboard.\n${error.message}`);
-  }
-});
+$('enrich').onclick=async()=>{try{manual=false;show(await send('ENRICH_TEST'));}catch(e){status(e.message);}};
