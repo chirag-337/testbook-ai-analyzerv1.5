@@ -23,7 +23,7 @@ async function sync(){
  busy=true
  statusEl.textContent='Syncing…'
  try{
-  let batch
+  let batch,received=false
   do{
    batch=await studyRPC(token,'sync',[],cursor)
    const items=[]
@@ -35,6 +35,7 @@ async function sync(){
     }else if(old?.pending||old?.rev>=r.rev)continue
     rows[r.k]=r;items.push(r)
    }
+   if(items.length)received=true
    if(batch.length)await persist([...items,{k:'_cursor',v:batch.at(-1).rev}])
    cursor=batch.at(-1)?.rev||cursor
   }while(batch.length===40)
@@ -52,7 +53,7 @@ async function sync(){
   const left=Object.values(rows).some(x=>x.pending)
   statusEl.textContent=Object.values(rows).some(x=>x.conflict!==undefined)?'Conflict · Devices':left?'Pending':'Synced · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})
   if(left)setTimeout(sync,500)
-  if(!dirty&&!active&&page!=='Devices')render()
+  if(!dirty&&!active&&page!=='Devices'&&(!main.innerHTML||received))render()
   if(page==='Devices')connectionPanel()
  }catch(e){statusEl.textContent='Retry · '+e.message}
  finally{busy=false}
@@ -79,6 +80,21 @@ function drill(){
  $('#drill').innerHTML='<h2>'+task.label+'</h2><input type="number" id="response" inputmode="decimal"> '+btn('Check','check')
  $('#response').focus()
 }
+function needsVisual(x){
+ return Boolean(x.q.questionMedia?.length||x.q.options?.some(o=>o.media?.length))
+}
+function reviewLink(r){
+ try{
+ const u=new URL(r.url)
+ if(u.protocol==='https:'&&u.hostname==='testbook.com')return '<a target="_blank" rel="noopener noreferrer" href="'+esc(u.href)+'">Open Testbook review ↗</a>'
+ }catch{}
+ return 'Open the original review in Testbook'
+}
+function nextSet(d){
+ const ready=d.entries.filter(x=>due(x)&&!needsVisual(x)&&x.q.correctOption)
+ const rank=x=>Number(x.q.answeredCorrectlyPercent||0)+(A.subject(x.q)==='maths'&&x.outcome==='skipped'?8:0)
+ return ready.sort((a,b)=>(a.rev.history?.length||0)-(b.rev.history?.length||0)||rank(b)-rank(a))
+}
 function render(){
  if(!token){
  main.innerHTML='<section class="hero"><small>PRIVATE WORKSPACE</small><h1>Study across devices.</h1><p>Pair this browser once to open your questions and revision history.</p><input id="code" type="password" autocomplete="off" placeholder="One-time code"> '+btn('Pair browser','pair')+'</section><section><b>First device?</b><p>Open the <a target="_blank" rel="noopener" href="https://supabase.com/dashboard/project/ogkasburpwobohoowpso/sql/new">private SQL editor</a> as project owner. Run <code>select study.code();</code> and paste the result above within 10 minutes.</p>For another device, generate a code from Devices on a paired browser.</section>'
@@ -90,8 +106,21 @@ function render(){
  const stat=(a,b)=>'<section><small>'+a+'</small><h2>'+b+'</h2></section>'
  const name=x=>esc(A.labels[A.subject(x.q)])+' · '+esc(topic(x))
  if(page==='Home'){
- const top=I.studyNext(d).filter(x=>x.due).slice(0,5)
- main.innerHTML='<section class="hero"><small>CHSL &nbsp; / &nbsp; NEXT STEP</small><h1>'+(top.length?esc(top[0].topic):t.n?'No reviews due':'Bring in your first mock')+'</h1><p>'+(top.length?top[0].due+' due in this topic · '+top[0].missTests+' mocks with misses':t.n?'Practise a mixed set or scan another test.':'Pair the Chrome extension from Devices, then scan a completed review.')+'</p>'+btn(top.length?'Start review →':t.n?'Mixed practice':'Connect extension',top.length?'topic:0':t.n?'mixed':'Devices')+'</section><div class="grid">'+stat('Latest verified',d.score.latest??'—')+stat('Accuracy',pct(t.accuracy))+stat('Due',t.due)+stat('Scheduled',t.scheduled)+'</div><section><h2>Study next</h2>'+top.map((x,i)=>line(esc(x.topic)+' · '+esc(x.subtopic),btn(x.due+' due','topic:'+i))).join('')+'<p><small>Ranked by marks missed on questions due. This is not a score forecast.</small></p></section>'
+ const ready=nextSet(d),n=Math.min(10,ready.length)
+ const visuals=d.entries.filter(x=>due(x)&&needsVisual(x))
+ const stats='<div class="grid">'+stat('Verified mocks',d.score.count)+stat('Latest / 200',d.score.latest??'—')+stat('Accuracy',pct(t.accuracy))+stat('Due',t.due)+'</div>'
+ const text=n?'Start with '+n+' questions':t.n?'No text drills due':'Bring in your first mock'
+ const detail=n?'Unreviewed misses first, with extra priority for skipped maths and high peer success.':t.n?'Open a past mock or practise a mixed set.':'Connect your laptop extension under Devices.'
+ main.innerHTML='<section class="hero"><small>CHSL &nbsp; / &nbsp; NEXT STEP</small><h1>'+text+'</h1><p>'+detail+'</p>'+btn(n?'Start review →':t.n?'Mixed practice':'Connect extension',n?'smart':t.n?'mixed':'Devices')+'</section>'+stats
+ if(t.n)main.innerHTML+='<section><h2>Choose a subject</h2>'+d.bySubject.map(s=>{
+ const g=ready.filter(x=>A.subject(x.q)===s.key)
+ return line(esc(s.label)+' · '+s.c+' right, '+s.w+' wrong, '+s.s+' skipped',g.length?btn(g.length+' ready','ready:'+s.key):'No text drills due')
+ }).join('')+'</section><section><h2>Mock library</h2><p>Dates marked * use the scan date. Open a mock to browse every question.</p>'+d.series.map(({r,summary:z},i)=>line('M'+(i+1)+' · '+esc(r.attemptDate||String(r.extractedAt||'').slice(0,10)+'*')+' · '+(z.score??'Unscored'),btn('Browse '+z.count,'browse:'+i))).join('')+'</section>'
+ if(visuals.length)main.innerHTML+='<section><details><summary>'+visuals.length+' due questions need original visuals</summary>'+visuals.map(x=>line('M'+(d.selected.indexOf(x.r)+1)+' · '+esc(A.labels[A.subject(x.q)])+' Q'+Number(x.q.sectionQuestionNumber),reviewLink(x.r))).join('')+'</details></section>'
+ if(browseIndex!==null&&d.series[browseIndex]){
+ const r=d.series[browseIndex].r
+ main.innerHTML='<h1>Mock '+(browseIndex+1)+'</h1>'+btn('← Home','Home')+' '+reviewLink(r)+'<section>'+d.entries.filter(x=>x.r===r).map(x=>line(esc(A.labels[A.subject(x.q)])+' Q'+Number(x.q.sectionQuestionNumber)+' · '+esc(x.outcome),btn(A.cleanQuestion(x.q).slice(0,82)||'Open question','single:'+x.id))).join('')+'</section>'
+ }
  }
  if(page==='Review'){
  if(active){showQuestion();return}
@@ -124,19 +153,22 @@ function render(){
  main.innerHTML='<h1>Devices & data</h1><section id="extension"></section><section><h2>Pair another browser or extension</h2><p>Use one new code per device. Codes expire in ten minutes. Treat each code as private.</p>'+btn('Generate code','invite','primary')+' <code id="invite"></code><p>For manual pairing, use the extension’s Manual pairing & retry option. Use this website for synced revision.</p></section><section>'+btn('Sync now','sync')+' '+btn('Export backup','backup')+'<p>Restore a Study backup or import extension history. Existing keys are kept.</p><input type="file" id="restore" accept=".json"></section>'+Object.values(rows).filter(r=>r.conflict!==undefined).map(r=>'<section><b>'+esc(r.k)+'</b><p>Cloud · '+esc(JSON.stringify(r.v).slice(0,400))+'</p><p>Local · '+esc(JSON.stringify(r.conflict).slice(0,400))+'</p>'+btn('Keep local','local:'+r.k)+btn('Keep cloud','remote:'+r.k)+'</section>').join('')
  }
 }
-function start(items){
- pool=[...items].sort((a,b)=>priority(b)-priority(a)).slice(0,10)
+let browseIndex=null
+function start(items,ordered=false){
+ pool=(ordered?items:[...items].sort((a,b)=>Number(needsVisual(a))-Number(needsVisual(b))||Number(!due(a))-Number(!due(b))||priority(b)-priority(a))).slice(0,10)
  if(!pool.length)return alert('No matching questions.')
  idx=0;active=pool[0];page='Review';answer=null;render()
 }
 function showQuestion(){
  const {q,rev,outcome}=active,visual=q.questionMedia?.length||q.options?.some(o=>o.media?.length)
  const a=L.answer(q,outcome)
- main.innerHTML='<div class="row">'+btn('← Exit','Review')+' '+(idx+1)+' / '+pool.length+'</div><article><small>'+esc(A.labels[A.subject(q)])+' · '+esc(topic(active))+'</small><h3>'+esc(A.cleanQuestion(q))+'</h3>'+(visual?'Visual missing. Check the original review.':(q.options||[]).map((o,i)=>btn(o.text,'answer:'+(i+1),answer?(q.correctOption===i+1?'good':answer===i+1?'bad':''):'')).join(''))+(answer?'<p>'+esc(a.official)+'</p><p>'+esc(q.solution||'Explanation unavailable')+'</p>':btn('Reveal solution','reveal'))+'</article><section><select id="cause">'+['','Conceptual gap','Calculation error','Careless mistake','Time pressure','Guess','Forgot fact/formula'].map(x=>'<option value="'+x+'" '+(rev.cause===x?'selected':'')+'>'+(x||'Mistake cause')+'</option>').join('')+'</select> <input id="tag" placeholder="Correct topic" value="'+esc(rev.topicOverride)+'"><textarea id="note" placeholder="What did you learn?">'+esc(rev.note)+'</textarea><div class="row">'+btn('Save & next','next','primary')+btn('Copy for tutor','coach')+'</div><small>Correct retries return after 1, 3, 7 and 21 days. Wrong retries return immediately.</small></section>'
+ main.innerHTML='<div class="row">'+btn('← Exit',browseIndex===null?'Review':'backMock')+' '+(idx+1)+' / '+pool.length+'</div><article><small>'+esc(A.labels[A.subject(q)])+' Q'+Number(q.sectionQuestionNumber||q.questionNumber)+' · '+esc(topic(active))+' · '+esc(outcome)+'</small><h3>'+esc(A.cleanQuestion(q))+'</h3>'+(visual?reviewLink(active.r):(q.options||[]).map((o,i)=>btn(o.text,'answer:'+(i+1),answer?(q.correctOption===i+1?'good':answer===i+1?'bad':''):'')).join(''))+(answer?'<p>'+esc(a.official)+'</p><p>'+esc(q.solution||'Explanation unavailable')+'</p>':btn('Reveal solution','reveal'))+'</article><section><select id="cause">'+['','Conceptual gap','Calculation error','Careless mistake','Time pressure','Guess','Forgot fact/formula'].map(x=>'<option value="'+x+'" '+(rev.cause===x?'selected':'')+'>'+(x||'Mistake cause')+'</option>').join('')+'</select> <input id="tag" placeholder="Correct topic" value="'+esc(rev.topicOverride)+'"><textarea id="note" placeholder="What did you learn?">'+esc(rev.note)+'</textarea><div class="row">'+btn('Save & next','next','primary')+btn('Copy for tutor','coach')+'</div><small>Correct retries return after 1, 3, 7 and 21 days. Wrong retries return immediately.</small></section>'
 }
 function fields(){return {note:$('#note').value,cause:$('#cause').value,topicOverride:$('#tag').value.trim()}}
 async function act(id){
- if(pages.includes(id)){active=null;dirty=false;page=id;render();return}
+ if(id.startsWith('browse:')){browseIndex=Number(id.split(':')[1]);render();return}
+ if(id==='backMock'){page='Home';active=null;dirty=false;render();return}
+ if(pages.includes(id)){browseIndex=null;active=null;dirty=false;page=id;render();return}
  if(id==='pair'){
  const code=$('#code').value.trim()
  if(!/^[a-f0-9]{24}$/.test(code))throw Error('Enter a fresh 24-character code')
@@ -179,12 +211,14 @@ async function act(id){
  render();return
  }
  const {list,d}=model()
+ if(id==='smart')return start(nextSet(d),true)
+ if(id.startsWith('ready:'))return start(nextSet(d).filter(x=>A.subject(x.q)===id.slice(6)),true)
  if(id==='mixed')return start(list.slice().sort(()=>Math.random()-.5).slice(0,10))
  if(id.startsWith('topic:'))return start(I.studyNext(d).filter(x=>x.due)[+id.slice(6)].items.filter(due))
  if(id==='set:mixed')return start(list.slice().sort(()=>Math.random()-.5).slice(0,10))
  if(id.startsWith('set:'))return start(window.modes[id.slice(4)])
  if(id.startsWith('group:'))return start(list.filter(x=>'group:'+A.subject(x.q)+':'+topic(x)===id))
- if(id.startsWith('single:'))return start(list.filter(x=>x.id===id.slice(7)))
+ if(id.startsWith('single:'))return start((browseIndex===null?list:d.entries).filter(x=>x.id===id.slice(7)))
  if(!active)return
  const x=active,q=x.q,k='review:'+x.id
  if(id==='coach'){await navigator.clipboard.writeText('Teach the concept, give a shortcut and three fresh SSC questions. Do not guess missing visuals. '+JSON.stringify({question:A.cleanQuestion(q),options:q.options?.map(o=>o.text),answer:q.correctOption,solution:q.solution,...fields()}));return}
@@ -201,7 +235,7 @@ async function act(id){
  if(changes.cause==='Guess'&&!answer)Object.assign(changes,{flagged:true,mastered:false,due:new Date().toISOString()})
  }else return
  x.rev=L.update(x.rev,changes);await save(k,x.rev)
- if(id==='next'){active=pool[++idx];answer=null;dirty=false}
+ if(id==='next'){active=pool[++idx];answer=null;dirty=false;if(!active)page='Home'}
  render()
 }
 document.addEventListener('click',e=>{
