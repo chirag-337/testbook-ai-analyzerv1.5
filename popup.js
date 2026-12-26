@@ -21,3 +21,16 @@ void poll();setInterval(poll,1200);
 $("dashboard").onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL("dashboard.html")});
 
 $('enrich').onclick=async()=>{try{manual=false;show(await send('ENRICH_TEST'));}catch(e){status(e.message);}};
+
+$('web').onclick=()=>chrome.tabs.create({url:'https://ssc-study-337.vercel.app/'})
+async function upload(pair){
+ $('cloud').textContent='Connecting…'
+ try{
+ const r=await chrome.runtime.sendMessage({type:'STUDY_UPLOAD',code:pair?$('pin').value.trim():null})
+ $('cloud').textContent=r.message
+ $('pin').value=''
+ }catch(e){$('cloud').textContent=e.message}
+}
+$('connect').onclick=()=>upload(true)
+$('retry').onclick=()=>upload(false)
+chrome.storage.local.get('cloudStatus').then(d=>$('cloud').textContent=d.cloudStatus||'Unpaired · local scans only')

@@ -12,3 +12,55 @@ chrome.runtime.onMessage.addListener((m,s,respond)=>{if(!['SAVE_MOCK','CHECK_ATT
  if(improved||(!old.mockName&&r.mockName)||(!old.paperDate&&r.paperDate)){await chrome.storage.local.set({[key]:{...old,questions,count:questions.length,complete:r.complete??old.complete,mockName:old.mockName||r.mockName,paperDate:old.paperDate||r.paperDate,updatedAt:new Date().toISOString()}});return {ok:true,id:old.id,duplicate:false,updated:true};}}
  return {ok:true,id:old.id,duplicate:true,conflict:!noConflict};}
  await chrome.storage.local.set({['attempt:'+r.id]:r});return {ok:true,id:r.id,duplicate:false};};const job=pending.then(task);pending=job.catch(()=>{});job.then(respond,e=>respond({ok:false,error:e.message}));return true;});
+
+importScripts('rpc.js')
+// Keep device credentials out of Testbook content scripts.
+chrome.storage.local.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'})
+let uploading=Promise.resolve()
+function publish(code){
+ const job=async()=>{
+  const local=chrome.storage.local,d=await local.get(null)
+  let token=d.studyToken
+  if(code){
+   token=await studyRPC(code,'pair')
+   await local.set({studyToken:token,cloudStatus:'Paired · syncing'})
+  }
+  if(!token)return 'Pair with SSC Study first'
+  const sent=d.sent||{}
+  for(const [name,v] of Object.entries(d)){
+   if(!name.startsWith('attempt:')||!v.id||!v.complete)continue
+   const stamp=v.updatedAt||v.savedAt||v.extractedAt||'original'
+   if(sent[v.id]?.stamp===stamp)continue
+   const k='mock:'+v.id
+   try{
+    const rows=await studyRPC(token,'sync',[{k,v,base:sent[v.id]?.rev||0}],-1)
+    const row=rows.find(x=>x.k===k)
+    if(!row)throw Error('Missing upload receipt')
+    sent[v.id]={stamp,rev:row.rev}
+   }catch(e){
+    if(!/Version conflict/.test(e.message))throw e
+    sent[v.id]={stamp,conflict:true}
+   }
+   await local.set({sent})
+  }
+  const count=Object.values(sent).filter(x=>x.conflict).length
+  const msg='Paired · '+Object.keys(sent).length+' processed'+(count?' · '+count+' existing cloud versions preserved':'')
+  await local.set({cloudStatus:msg})
+  return msg
+ }
+ uploading=uploading.then(job).catch(async e=>{
+  const message='Upload pending · '+e.message
+  await chrome.storage.local.set({cloudStatus:message})
+  return message
+ })
+ return uploading
+}
+chrome.runtime.onMessage.addListener((m,s,respond)=>{
+ if(m.type!=='STUDY_UPLOAD'||s.url!==chrome.runtime.getURL('popup.html'))return
+ publish(m.code).then(message=>respond({message}));return true
+})
+chrome.storage.onChanged?.addListener((changes,area)=>{
+ if(area==='local'&&Object.keys(changes).some(k=>k.startsWith('attempt:')))publish()
+})
+chrome.alarms?.create('retry',{periodInMinutes:15})
+chrome.alarms?.onAlarm.addListener(()=>publish())
