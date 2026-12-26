@@ -50,13 +50,25 @@ async function sync(){
    }
    await persist(receipts.map(x=>rows[x.k]))
   }
+  $('#outage').hidden=true
   const left=Object.values(rows).some(x=>x.pending)
   statusEl.textContent=Object.values(rows).some(x=>x.conflict!==undefined)?'Conflict · Devices':left?'Pending':'Synced · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})
   if(left)setTimeout(sync,500)
   if(!dirty&&!active&&page!=='Devices'&&(!main.innerHTML||received))render()
   if(page==='Devices')connectionPanel()
- }catch(e){statusEl.textContent='Retry · '+e.message}
+ }catch(e){
+  statusEl.textContent='Retry sync'
+  $('#outage').hidden=false
+  $('#waiting').textContent=Object.values(rows).filter(x=>x.pending).length+' pending · '+e.message
+ }
  finally{busy=false}
+}
+const categories=['CHSL','Selection Post','CGL','Other']
+function mockRow(r,i){
+ const summary=A.summarize(r)
+ const title=r.mockName||('Mock '+(i+1))
+ const date=r.attemptDate||String(r.extractedAt||r.savedAt||'').slice(0,10)+' (scan)'
+ return '<div class="line"><div><b>'+esc(title)+'</b> · '+esc(date)+'<br>'+esc(r.category)+' · '+(summary.score==null?summary.count+' questions':summary.score+'/200')+'</div><div><select aria-label="Exam for mock '+(i+1)+'" id="exam'+i+'">'+categories.map(x=>'<option '+(r.category===x?'selected':'')+'>'+x+'</option>').join('')+'</select> '+btn('Save exam','category:'+r.id+':'+i)+'</div></div>'
 }
 function model(){
  const data=Object.values(rows),reports=data.filter(r=>r.k.startsWith('mock:')).map(r=>r.v)
@@ -142,7 +154,7 @@ function render(){
  }).join('')+'</details></section>'}).join('')+'<section><h2>Maths book</h2><p>Questions completed out of 6,741</p><progress max="6741" value="'+Number(rows['book:count']?.v||0)+'"></progress><input type="number" min="0" max="6741" id="book" value="'+Number(rows['book:count']?.v||0)+'"> '+btn('Save progress','count')+'</section>'
  }
  if(page==='Progress'){
- main.innerHTML='<h1>CHSL progress</h1><div class="grid">'+stat('Verified mocks',d.score.count)+stat('Best',d.score.best??'—')+stat('Mean',d.score.mean?.toFixed(1)??'—')+stat('Practice',pct(t.practiceAccuracy))+'</div><section>'+d.bySubject.map(s=>line(s.label,pct(s.accuracy)+' accuracy · '+s.w+' wrong · '+s.s+' skipped')).join('')+'</section><section><h2>Mock history</h2>'+reports.map(r=>line(esc(r.mockName||r.pageTitle||r.id),esc(r.category)+' · '+(A.summarize(r).score??'Unscored'))).join('')+'</section>'
+ main.innerHTML='<h1>CHSL progress</h1><div class="grid">'+stat('Verified mocks',d.score.count)+stat('Best',d.score.best??'—')+stat('Mean',d.score.mean?.toFixed(1)??'—')+stat('Practice',pct(t.practiceAccuracy))+'</div><section>'+d.bySubject.map(s=>line(s.label,pct(s.accuracy)+' accuracy · '+s.w+' wrong · '+s.s+' skipped')).join('')+'</section><section><h2>Mock history</h2>'+reports.map(mockRow).join('')+'</section>'
  }
  if(page==='Progress'){
  const goal=Number(rows['setting:target']?.v||170)
@@ -183,6 +195,14 @@ async function act(id){
  }
  if(id==='invite'){$('#invite').textContent=await studyRPC(token,'invite');return}
  if(id==='sync')return sync()
+ if(id.startsWith('category:')){
+  const [,key,i]=id.split(':')
+  const k='mock:'+key,r=rows[k],category=$('#exam'+i).value
+  if(!r||!categories.includes(category))throw Error('Refresh the mock list')
+  if(category===r.v.category)return
+  if(!confirm('Change '+r.v.category+' to '+category+'? Questions and reviews will stay intact.'))return
+  await save(k,{...r.v,category});dirty=false;render();return
+ }
  if(id==='goal'){
  const n=Number($('#target').value)
  if(!(n>0&&n<=200))throw Error('Choose a target within 1–200')

@@ -17,18 +17,18 @@
   </style>
 </head>
 <body>
-  <h1>Testbook Analyzer · 0.7.1</h1>
+  <h1>Testbook Analyzer · 0.8.0</h1>
   <p id="cloud" style="margin:4px 0;color:#075f58"></p>
   <button id="web" style="background:#0f766e;color:white">SSC Study · Connect or review ↗</button>
   <details><summary>Manual pairing & retry</summary>
   <input id="pin" type="password" placeholder="One-time pairing code">
   <button id="connect">Pair and upload saved mocks</button>
-  <button id="retry">Retry uploads</button></details>
+  <button id="retry">Sync uploads & exam labels</button></details>
   <details><summary>Local tools</summary>
   <button id="dashboard">Local history & backup</button></details>
   <div id="scanner">
-  <p>Extract your completed SSC CHSL mock (4 sections × 25).</p>
-  <label for="exam">Exam category for scan</label><select id="exam" style="width:100%;padding:7px"><option value="CHSL">SSC CHSL Tier-I</option><option>CGL</option><option>Selection Post</option><option>Other</option></select>
+  <p>Extract your completed mock (4 sections × 25).</p>
+  <label for="exam">Exam category for scan</label><select id="exam" style="width:100%;padding:7px"><option value="">Choose exam before scanning</option><option value="CHSL">SSC CHSL Tier-I</option><option>CGL</option><option>Selection Post</option><option>Other</option></select>
   <button id="auto">Analyze full test</button>
   <button id="enrich">Enrich existing scan (solutions)</button>
   <button id="stop" disabled>Stop scan</button>

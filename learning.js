@@ -2,7 +2,7 @@
 const A=root.SSCAnalytics||(typeof require==='function'?require('./analytics.js'):null);
 const valid=i=>Number.isInteger(i)&&i>=1&&i<=4;
 // Identity is independent of user-assigned exam category, scan date, title and score.
-function identity(r){try{const u=new URL(r.url);if(u.protocol!=='https:'||!(u.hostname==='testbook.com'||u.hostname.endsWith('.testbook.com')))return null;const m=u.pathname.match(/^\/attempted\/tests\/([^/]+)\/?$/),n=u.searchParams.get('attemptNo');return m&&n&&/^\d+$/.test(n)?m[1]+'|'+String(Number(n)):null;}catch{return null;}}
+function identity(r){try{const u=new URL(r.url);if(u.protocol!=='https:'||!(u.hostname==='testbook.com'||u.hostname.endsWith('.testbook.com')))return null;const m=u.pathname.match(/^\/(?:attempted|TS-[^/]+)\/tests\/([^/]+)\/?$/),n=u.searchParams.get('attemptNo');return m&&n&&/^\d+$/.test(n)?m[1]+'|'+String(Number(n)):null;}catch{return null;}}
 function complete(r){return r.complete!==false&&r.questions?.length===100&&new Set(r.questions.map(q=>q.globalQuestionNumber??q.questionNumber)).size===100;}
 function exact(r){if(!complete(r))return null;const a=r.questions.map(q=>[A.subject(q),q.sectionQuestionNumber??q.globalQuestionNumber??q.questionNumber,A.cleanQuestion(q).replace(/\s+/g,' ').trim(),q.options?.map(o=>o.text),A.result(q,r.category),q.marks??null,q.timeSeconds??null]);if(a.some(x=>x[4]==='unknown'))return null;return JSON.stringify(a);}
 function sameAttempt(a,b){const x=identity(a),y=identity(b);if(x&&y)return x===y;if(x||y)return false;const i=exact(a),j=exact(b);return !!i&&i===j&&a.category===b.category;}

@@ -1,4 +1,4 @@
-# SSC Study 0.7.1
+# SSC Study 0.8.0
 
 [Open SSC Study](https://ssc-study-337.vercel.app/) · personal, single-owner deployment.
 
@@ -79,3 +79,8 @@ Regression checks use a real user export locally (not distributed in this ZIP): 
 - Analytics Lab adds selectable history windows, a user-editable score target, best/average/latest verified score, coverage, subject pace and accuracy, historical versus unresolved marks gap, topic/subtopic drill-down, repeated misses, high-peer-success misses, slow attempts, and practice outcomes. Historical marks gaps are not forecasts. Peer success is a proxy, not an official difficulty label. Understood is self-reported, not proven mastery.
 - Preserves the existing extension storage and scanning engine. Reload the same unpacked extension directory after replacing files. Export history before upgrading. No new permissions or API keys. Existing local storage quota remains; long-term database migration is not part of this update.
 - Regression tests: `node tests/insights.test.js path/to/mock.json` and `node tests/dashboard.test.js path/to/mock.json` use the user's locally exported fixture. No private test export is bundled. Dashboard integration uses a mock DOM and local storage, not a real Chrome session.
+
+## Version 0.8.0
+Replace the unpacked extension files in the original directory and reload. Allow the unlimitedStorage permission to remove the default extension quota. Available disk space still limits storage. Choose the exam on every scan. For paired users use Progress → Mock history → Save exam on the site, then Manual pairing & retry → Sync uploads & exam labels in Chrome. Labels reconcile for matching saved attempts and preserve conflicting edits. Apply db/labels.sql after db/setup.sql for new self-hosted deployments.
+
+If cloud sync fails, pending edits remain on that browser. Export a backup before clearing storage. For a paused project, resume it in Supabase before retrying sync. No background keep-alive service is installed.

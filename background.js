@@ -17,7 +17,7 @@ importScripts('rpc.js')
 // Keep device credentials out of Testbook content scripts.
 chrome.storage.local.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'})
 let uploading=Promise.resolve()
-function publish(code){
+function publish(code,refresh=false){
  const job=async()=>{
   const local=chrome.storage.local,d=await local.get(null)
   let token=d.studyToken
@@ -28,6 +28,21 @@ function publish(code){
   }
   if(!token)return 'Pair with SSC Study first'
   const sent=d.sent||{}
+  if(refresh){
+   const keys=Object.keys(d).filter(k=>k.startsWith('attempt:')&&d[k].id)
+   if(keys.length){
+    const labels=await studyLabels(token,keys.map(k=>'mock:'+d[k].id))
+    const patch={}
+    for(const k of keys){
+     const v=d[k],remote=labels['mock:'+v.id]
+     if(!remote||!remote.url||remote.url!==v.url||remote.stamp!==(v.updatedAt||v.savedAt||v.extractedAt||'original'))continue
+     if(!['CHSL','Selection Post','CGL','Other'].includes(remote.category))continue
+     if(v.category!==remote.category)patch[k]=d[k]={...v,category:remote.category}
+     sent[v.id]={stamp:remote.stamp,rev:remote.rev}
+    }
+    await local.set({...patch,sent})
+   }
+  }
   for(const [name,v] of Object.entries(d)){
    if(!name.startsWith('attempt:')||!v.id||!(v.complete===true||SSCLearning.complete(v)))continue
    const stamp=v.updatedAt||v.savedAt||v.extractedAt||'original'
@@ -60,10 +75,12 @@ chrome.runtime.onMessage.addListener((m,s,respond)=>{
  const popup=m?.type==='STUDY_UPLOAD'&&s.url===chrome.runtime.getURL('popup.html')
  const site=m?.type==='STUDY_CONNECT'&&s.origin==='https://ssc-study-337.vercel.app'&&s.frameId===0&&/^[a-f0-9]{24}$/.test(m.code)
  if(!popup&&!site)return
- publish(m.code).then(message=>respond({message}));return true
+ publish(m.code,popup).then(message=>respond({message}));return true
 })
 chrome.storage.onChanged?.addListener((changes,area)=>{
  if(area==='local'&&Object.keys(changes).some(k=>k.startsWith('attempt:')))publish()
 })
 chrome.alarms?.create('retry',{periodInMinutes:15})
 chrome.alarms?.onAlarm.addListener(()=>publish())
+
+chrome.runtime.onInstalled?.addListener(()=>publish(null,true))
