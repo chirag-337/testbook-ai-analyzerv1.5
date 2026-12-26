@@ -101,7 +101,7 @@
       if(m?.type==='GET_SCAN_STATUS'){respond({ok:true,...snapshot()});return;}
       if(m?.type==='STOP_SCAN'){state.cancel=true;respond({ok:true,...snapshot()});return;}
       if(m?.type==='AUTO_EXTRACT_TEST'||m?.type==='ENRICH_TEST'){
-        if(!state.running){state.running=true;state.cancel=false;state.enrich=m.type==='ENRICH_TEST';state.url=currentUrl();state.category=['CHSL','Selection Post','Other'].includes(m.category)?m.category:'Other';state.data=null;state.message='Locating four sections…';void run();}
+        if(!state.running){state.running=true;state.cancel=false;state.enrich=m.type==='ENRICH_TEST';state.url=currentUrl();state.category=['CHSL','CGL','Selection Post','Other'].includes(m.category)?m.category:'Other';state.data=null;state.message='Locating four sections…';void run();}
         respond({ok:true,...snapshot()});return;
       }
       if(m?.type==='EXTRACT_TEST'){

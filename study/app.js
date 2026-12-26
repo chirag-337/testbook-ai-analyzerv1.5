@@ -11,6 +11,7 @@ async function persist(items){
  await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=()=>no(tx.error)})
 }
 async function save(k,v){
+ if(rows[k]?.conflict!==undefined)throw Error('Resolve the conflict in Devices first')
  const r={k,v,rev:rows[k]?.rev||0,pending:true}
  rows[k]=r
  await persist([r])
@@ -28,12 +29,13 @@ async function sync(){
    const items=[]
    for(const r of batch){
     const old=rows[r.k]
+    if(old?.conflict!==undefined)r.conflict=old.conflict
     if(old?.pending&&old.rev!==r.rev){
      if(JSON.stringify(old.v)!==JSON.stringify(r.v))r.conflict=old.v
     }else if(old?.pending||old?.rev>=r.rev)continue
     rows[r.k]=r;items.push(r)
    }
-   if(items.length)await persist(items)
+   if(batch.length)await persist([...items,{k:'_cursor',v:batch.at(-1).rev}])
    cursor=batch.at(-1)?.rev||cursor
   }while(batch.length===40)
   const queued=Object.values(rows).filter(x=>x.pending)
@@ -58,6 +60,7 @@ function model(){
  const data=Object.values(rows),reports=data.filter(r=>r.k.startsWith('mock:')).map(r=>r.v)
  const review=Object.fromEntries(data.filter(r=>r.k.startsWith('review:')).map(r=>[r.k.slice(7),r.v]))
  const d=I.build(reports,review)
+ reports.sort((a,b)=>Date.parse(a.attemptDate||a.extractedAt||a.savedAt)-Date.parse(b.attemptDate||b.extractedAt||b.savedAt))
  const list=exam==='CHSL'?d.entries:L.entries(reports.filter(r=>exam==='All'||r.category===exam),review)
  return {d,list,reports}
 }
@@ -65,7 +68,16 @@ const pct=x=>x==null?'—':Math.round(x)+'%'
 const topic=x=>x.classification.topic
 const due=x=>x.state==='Due'
 const priority=x=>(x.rev.cause==='Guess'?4:0)+(x.q.answeredCorrectlyPercent>=70?3:0)+(x.outcome==='incorrect'?2:1)
-const filters=()=>'<select id="exam">'+['CHSL','Selection Post','Other','All'].map(x=>'<option '+(x===exam?'selected':'')+'>'+x+'</option>').join('')+'</select>'
+const filters=()=>'<select id="exam">'+['CHSL','CGL','Selection Post','Other','All'].map(x=>'<option '+(x===exam?'selected':'')+'>'+x+'</option>').join('')+'</select>'
+let task
+function drill(){
+ const a=11+Math.floor(Math.random()*29), b=2+Math.floor(Math.random()*18)
+ const pct=[5,10,12.5,20,25,50][Math.floor(Math.random()*6)]
+ task=[{label:a+' × '+b,result:a*b},{label:a+'²',result:a*a},{label:pct+'% of '+a*8,result:pct*a*8/100}][Math.floor(Math.random()*3)]
+ task.start=Date.now();dirty=true
+ $('#drill').innerHTML='<h2>'+task.label+'</h2><input type="number" id="response" inputmode="decimal"> '+btn('Check','check')
+ $('#response').focus()
+}
 function render(){
  if(!token){
  main.innerHTML='<section class="hero"><small>PRIVATE WORKSPACE</small><h1>Study across devices.</h1><p>Pair this browser once to open your questions and revision history.</p><input id="code" type="password" autocomplete="off" placeholder="One-time code"> '+btn('Pair browser','pair')+'</section><section><b>First device?</b><p>Open the <a target="_blank" rel="noopener" href="https://supabase.com/dashboard/project/ogkasburpwobohoowpso/sql/new">private SQL editor</a> as project owner. Run <code>select study.code();</code> and paste the result above within 10 minutes.</p>For another device, generate a code from Devices on a paired browser.</section>'
@@ -84,6 +96,8 @@ function render(){
  if(active){showQuestion();return}
  const modes={due:list.filter(due),wrong:list.filter(x=>x.outcome==='incorrect'),skipped:list.filter(x=>x.outcome==='skipped'),slow:I.stats(list).slow?list.filter(x=>x.q.averageTimeSeconds>0&&x.q.timeSeconds>=1.5*x.q.averageTimeSeconds&&['correct','incorrect'].includes(x.outcome)):[],peers:list.filter(x=>x.q.answeredCorrectlyPercent>=70&&['incorrect','skipped'].includes(x.outcome)),mixed:list}
  main.innerHTML='<h1>Review & practice</h1>'+filters()+'<section>'+Object.entries(modes).map(([k,v],i)=>line(['Due now','Wrong','Skipped','Slow attempts','Missed with ≥70% peer success','All questions'][i],btn(v.length+' →','set:'+k))).join('')+'</section><input id="search" placeholder="Search questions or topics"><div id="matches"></div>'
+ const drills=Object.values(rows).filter(x=>x.k.startsWith('skill:calc-'))
+ main.innerHTML+='<section><h2>Calculation sprint</h2><p>'+drills.filter(x=>x.v.correct).length+' correct / '+drills.length+' tried</p><div id="drill">'+btn('Start calculation','drill')+'</div></section>'
  window.modes=modes
  }
  if(page==='Topics'){
@@ -92,11 +106,17 @@ function render(){
  const group=list.filter(x=>A.subject(x.q)===s)
  return '<section><details><summary>'+A.labels[s]+' · '+group.length+' questions</summary>'+[...new Set([...names.split('|'),...group.map(topic)])].map(n=>{
  const g=group.filter(x=>topic(x)===n),z=I.stats(g)
- return line(esc(n),g.length?btn(pct(z.accuracy)+' · '+z.attempted+'/'+z.n+' tried','group:'+s+':'+n):'No evidence')
+ const recent=g.filter(x=>x.outcome!=='unknown').slice(-10)
+ const strong=recent.length===10&&new Set(recent.map(x=>x.r.id)).size>=3&&new Set(recent.map(x=>A.cleanQuestion(x.q))).size===10&&recent.filter(x=>x.outcome==='correct'&&x.rev.cause!=='Guess').length>=9
+ return line(esc(n)+(strong?" · Strong across mocks":""),g.length?btn(pct(z.accuracy)+' · '+z.attempted+'/'+z.n+' tried','group:'+s+':'+n):'No evidence')
  }).join('')+'</details></section>'}).join('')+'<section><h2>Maths book</h2><p>Questions completed out of 6,741</p><progress max="6741" value="'+Number(rows['book:count']?.v||0)+'"></progress><input type="number" min="0" max="6741" id="book" value="'+Number(rows['book:count']?.v||0)+'"> '+btn('Save progress','count')+'</section>'
  }
  if(page==='Progress'){
  main.innerHTML='<h1>CHSL progress</h1><div class="grid">'+stat('Verified mocks',d.score.count)+stat('Best',d.score.best??'—')+stat('Mean',d.score.mean?.toFixed(1)??'—')+stat('Practice',pct(t.practiceAccuracy))+'</div><section>'+d.bySubject.map(s=>line(s.label,pct(s.accuracy)+' accuracy · '+s.w+' wrong · '+s.s+' skipped')).join('')+'</section><section><h2>Mock history</h2>'+reports.map(r=>line(esc(r.mockName||r.pageTitle||r.id),esc(r.category)+' · '+(A.summarize(r).score??'Unscored'))).join('')+'</section>'
+ }
+ if(page==='Progress'){
+ const goal=Number(rows['setting:target']?.v||170)
+ main.innerHTML+='<section><h2>Target · '+goal+'/200</h2><p>'+(d.score.latest==null?'Waiting for a complete CHSL mock':Math.max(0,goal-d.score.latest)+' marks to target')+'</p><input type="number" id="target" min="0" max="200" value="'+goal+'"> '+btn('Update target','goal')+'</section><section><h2>Review opportunities</h2><p>'+t.openWrong+' wrong × 2.5 + '+t.openSkipped+' skipped × 2 = '+t.openGap+' marks across all open CHSL misses. This total spans mocks.</p>'+d.topics.filter(x=>x.openGap).slice(0,8).map(x=>line(esc(x.topic),x.openGap+' marks · '+x.missTests+' mocks')).join('')+'</section>'
  }
  if(page==='Devices'){
  main.innerHTML='<h1>Devices & data</h1><section><h2>Pair another browser or extension</h2><p>Use one new code per device. Codes expire in ten minutes. Treat each code as private.</p>'+btn('Generate code','invite','primary')+' <code id="invite"></code><p>In Chrome, open the extension → Cloud sync → Pair and upload saved mocks. Use this website for synced revision.</p></section><section>'+btn('Sync now','sync')+' '+btn('Export backup','backup')+'<p>Restore a Study backup or import extension history. Existing keys are kept.</p><input type="file" id="restore" accept=".json"></section>'+Object.values(rows).filter(r=>r.conflict!==undefined).map(r=>'<section><b>'+esc(r.k)+'</b><p>Cloud · '+esc(JSON.stringify(r.v).slice(0,400))+'</p><p>Local · '+esc(JSON.stringify(r.conflict).slice(0,400))+'</p>'+btn('Keep local','local:'+r.k)+btn('Keep cloud','remote:'+r.k)+'</section>').join('')
@@ -122,6 +142,19 @@ async function act(id){
  }
  if(id==='invite'){$('#invite').textContent=await studyRPC(token,'invite');return}
  if(id==='sync')return sync()
+ if(id==='goal'){
+ const n=Number($('#target').value)
+ if(!(n>0&&n<=200))throw Error('Choose a target within 1–200')
+ await save('setting:target',n);dirty=false;render();return
+ }
+ if(id==='drill'){drill();return}
+ if(id==='check'){
+ const correct=Number($('#response').value)===task.result&&$('#response').value!==''
+ const elapsed=Math.round((Date.now()-task.start)/100)/10
+ await save('skill:calc-'+crypto.randomUUID(),{correct,elapsed,problem:task.label,at:Date.now()})
+ $('#drill').innerHTML='<b>'+(correct?'Correct':'Try again')+' · '+esc(task.label)+' = '+task.result+' · '+elapsed+' s</b> '+btn('Next','drill')
+ dirty=false;return
+ }
  if(id==='count'){
  const n=Number($('#book').value)
  if(!Number.isInteger(n)||n<0||n>6741)throw Error('Use a number from 0 to 6741')
@@ -132,13 +165,14 @@ async function act(id){
  }
  if(id.startsWith('remote:')||id.startsWith('local:')){
  const k=id.slice(id.indexOf(':')+1),r=rows[k]
- if(id.startsWith('local:'))await save(k,r.conflict)
+ if(id.startsWith('local:')){const v=r.conflict;delete r.conflict;await save(k,v)}
  else {delete r.conflict;await persist([r])}
  render();return
  }
  const {list,d}=model()
  if(id==='mixed')return start(list.slice().sort(()=>Math.random()-.5).slice(0,10))
  if(id.startsWith('topic:'))return start(I.studyNext(d).filter(x=>x.due)[+id.slice(6)].items.filter(due))
+ if(id==='set:mixed')return start(list.slice().sort(()=>Math.random()-.5).slice(0,10))
  if(id.startsWith('set:'))return start(window.modes[id.slice(4)])
  if(id.startsWith('group:'))return start(list.filter(x=>'group:'+A.subject(x.q)+':'+topic(x)===id))
  if(id.startsWith('single:'))return start(list.filter(x=>x.id===id.slice(7)))
@@ -181,7 +215,7 @@ document.onchange=async e=>{
  const items=b.format==='study-1'?b.items:b.format==='ssc-prep-backup-v1'?[...b.reports.map(v=>({k:'mock:'+v.id,v})),...Object.entries(b.review||{}).map(([i,v])=>({k:'review:'+i,v}))]:null
  if(!Array.isArray(items))throw Error('Unsupported backup')
  for(const {k,v} of items){
- if(!/^(review|mock|book):.{1,180}$/.test(k))throw Error('Invalid record')
+ if(!/^(review|mock|book|setting|skill):.{1,180}$/.test(k))throw Error('Invalid record')
  if(k.startsWith('mock:'))A.validate(v,v.category)
  }
  await sync()
@@ -195,7 +229,7 @@ async function init(){
  const open=indexedDB.open('ssc-study',1)
  open.onupgradeneeded=()=>open.result.createObjectStore('records')
  db=await req(open)
- for(const r of await req(db.transaction('records').objectStore('records').getAll()))rows[r.k]=r
+ for(const r of await req(db.transaction('records').objectStore('records').getAll())){if(r.k==='_cursor')cursor=r.v;else rows[r.k]=r}
  render();await sync()
  window.addEventListener('online',sync)
  window.addEventListener('focus',sync)

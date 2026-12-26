@@ -1,0 +1,18 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict')
+const elements={}, el=k=>elements[k]??={value:''}
+const ctx=vm.createContext({document:{querySelector:el,addEventListener(){}},window:{},navigator:{},localStorage:{device:'test'},setTimeout(){},alert:msg=>{throw Error(msg)}})
+for(const f of ['analytics.js','learning.js','insights.js','study/app.js'])vm.runInContext(fs.readFileSync(f,'utf8').replace(/^init\(\).catch.*$/m,''),ctx)
+const run=s=>vm.runInContext(s,ctx)
+;(async()=>{
+ run(`persist=async()=>{};var studyRPC=async(token,op,c,cursor)=>cursor===-1?c.map(x=>({k:x.k,rev:2})):cursor?[]:[{k:'mock:m',rev:1,v:{id:'m',category:'CHSL',questions:[{question:'Find the profit',section:'Maths',reviewStatus:'incorrect',correctOption:1,options:[{text:'A'},{text:'B'}]}]}}]`)
+ await run('sync()')
+ assert.match(el('main').innerHTML,/Start review/)
+ for(const id of ['topic:0','answer:1','next','Topics','Progress','Devices','Review','Home'])await run('act('+JSON.stringify(id)+')')
+ await run('sync()')
+ assert.equal(run('model().d.tot.scheduled'),1)
+ assert.equal(run('model().d.tot.w'),1)
+ assert.equal(run('model().d.tot.practiceCorrect'),1)
+ assert.equal(run("rows['review:m:0'].rev"),2)
+ for(const [word,bad] of [['Enforcement','Physics'],['Adam','Geography'],['excellence','Biology']])assert.notEqual(run("L.classify({section:'General Awareness',question:'"+word+"'}).topic"),bad)
+ console.log('Review, schedule, score preservation, upload receipt, classification passed')
+})().catch(e=>{console.error(e);process.exitCode=1})
