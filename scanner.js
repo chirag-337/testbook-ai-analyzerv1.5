@@ -1,12 +1,21 @@
 /* Independent scanner: adapter owns the DOM, engine owns sequence and validation. */
 (function(root){
-  async function scan(adapter,{onProgress=()=>{},cancelled=()=>false}={}) {
+  async function scan(adapter,{resume=[],onProgress=()=>{},cancelled=()=>false}={}) {
     const records=[], visited=new Set(); let expectedSections=[], error=null;
     function check(){if(cancelled())throw new Error('Scan cancelled by user.');}
     try {
       check(); expectedSections=await adapter.sections();
-      if(expectedSections.length!==4 || new Set(expectedSections).size!==4) throw new Error('Expected four distinct SSC CHSL sections. Open the completed test Solutions/Review page and clear filters.');
-      for(let s=0;s<4;s++) {
+      if(expectedSections.length!==4 || new Set(expectedSections).size!==4) throw new Error('Expected four distinct SSC sections. Open the completed test Solutions/Review page and clear filters.');
+      if(resume.length){
+        if(resume.length>75||resume.length%25!==0)throw Error('Invalid checkpoint. Start a new scan.')
+        for(const [i,q] of resume.entries()){
+          const id=expectedSections[Math.floor(i/25)]
+          if(q.section!==adapter.name(id)||q.globalQuestionNumber!==i+1||q.sectionQuestionNumber!==i%25+1||q.options?.length!==4)
+            throw Error('Section order changed. Start a new scan.')
+        }
+        records.push(...resume)
+      }
+      for(let s=records.length/25;s<4;s++) {
         const id=expectedSections[s]; check();
         let current=await adapter.start(id,s*25+1); check();
         if(current.section!==id || ![1,s*25+1].includes(current.number)) throw new Error(`Could not verify first question of ${id}.`);
@@ -20,7 +29,7 @@
           if(!q || q.questionNumber!==n || q.options?.length!==4) throw new Error(`Could not extract verified ${id} Q${n}.`);
           visited.add(key);
           records.push({...q, section:adapter.name(id),sectionIndex:s+1,sectionQuestionNumber:i+1,displayedQuestionNumber:n,globalQuestionNumber:s*25+i+1,questionNumber:s*25+i+1});
-          onProgress(records.slice());
+          await onProgress(records.slice());
           if(i<24) { current=await adapter.next(current,n+1); check(); }
         }
         // Never click Next after the 25th question: directly select the next known section.

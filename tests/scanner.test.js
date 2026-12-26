@@ -7,3 +7,13 @@ test('rejects wrong card instead of assigning new number',async()=>{const a=mock
 test('cancel retains progress',async()=>{let cancel=false;const r=await scan(mock(),{cancelled:()=>cancel,onProgress:q=>{if(q.length===30)cancel=true;}});assert.equal(r.count,30);assert.match(r.error,/cancelled/);});
 test('unknown answers are counted, not invented',async()=>{const a=mock();a.capture=async v=>({questionNumber:v.number,options:[{},{},{},{}],correctOption:null,result:null});const r=await scan(a);assert.equal(r.complete,true);assert.equal(r.unknownCorrectAnswers,100);assert.equal(r.unknownResults,100);});
 test('rejects missing section',async()=>{const a=mock();a.sections=()=>ids.slice(0,3);const r=await scan(a);assert.equal(r.count,0);assert.match(r.error,/four distinct/);});
+test('Resume after two verified sections without renumbering',async()=>{
+ const r=await scan(mock(true)),a=mock(true)
+ const x=await scan(a,{resume:r.questions.slice(0,50)})
+ assert.deepEqual(a.starts,ids.slice(2));assert.deepEqual(x.questions,r.questions)
+})
+test('Changed section order and incomplete checkpoints fail closed',async()=>{
+ const r=await scan(mock(false))
+ const a=mock(false);a.sections=()=>ids.slice().reverse()
+ for(const n of [24,25])assert.equal((await scan(a,{resume:r.questions.slice(0,n)})).complete,false)
+})

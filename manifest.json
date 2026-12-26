@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Testbook AI Analyzer \u2014 SSC Prep",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "description": "Review completed Testbook mocks locally. Optional paired sync to SSC Study.",
   "action": {
     "default_popup": "popup.html"

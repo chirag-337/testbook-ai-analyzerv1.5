@@ -17,9 +17,9 @@ importScripts('rpc.js')
 // Keep device credentials out of Testbook content scripts.
 chrome.storage.local.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'})
 let uploading=Promise.resolve()
-function publish(code,refresh=false){
+function publish(code,refresh=false,keys=null){
  const job=async()=>{
-  const local=chrome.storage.local,d=await local.get(null)
+  const local=chrome.storage.local,d=await local.get(keys?['studyToken','sent',...keys]:null)
   let token=d.studyToken
   if(code){
    if(!/^[a-f0-9]{24}$/.test(code))return 'Invalid code · generate a fresh code in Devices'
@@ -27,6 +27,7 @@ function publish(code,refresh=false){
    await local.set({studyToken:token,cloudStatus:'Paired · syncing'})
   }
   if(!token)return 'Pair with SSC Study first'
+  if(!keys)await local.set({fullRetry:true})
   const sent=d.sent||{}
   if(refresh){
    const keys=Object.keys(d).filter(k=>k.startsWith('attempt:')&&d[k].id)
@@ -61,7 +62,8 @@ function publish(code,refresh=false){
   }
   const count=Object.values(sent).filter(x=>x.conflict).length
   const msg='Connected · '+(Object.keys(sent).length-count)+' upload receipts'+(count?' · '+count+' existing cloud versions preserved':'')
-  await local.set({cloudStatus:msg})
+  await local.set({cloudStatus:msg,...(!keys?{fullRetry:false}:{})})
+  if(keys)await local.remove(keys.map(k=>"retry:"+k))
   return msg
  }
  uploading=uploading.then(job).catch(async e=>{
@@ -77,10 +79,43 @@ chrome.runtime.onMessage.addListener((m,s,respond)=>{
  if(!popup&&!site)return
  publish(m.code,popup).then(message=>respond({message}));return true
 })
-chrome.storage.onChanged?.addListener((changes,area)=>{
- if(area==='local'&&Object.keys(changes).some(k=>k.startsWith('attempt:')))publish()
+// A durable retry key costs a few bytes. Successful idle periods never read all mocks.
+chrome.storage.onChanged?.addListener(async(changes,area)=>{
+ if(area!=='local')return
+ const keys=Object.keys(changes).filter(k=>k.startsWith('attempt:')&&changes[k].newValue)
+ if(!keys.length)return
+ await chrome.storage.local.set(Object.fromEntries(keys.map(k=>['retry:'+k,true])))
+ await publish(null,false,keys)
 })
 chrome.alarms?.create('retry',{periodInMinutes:15})
-chrome.alarms?.onAlarm.addListener(()=>publish())
-
+chrome.alarms?.onAlarm.addListener(async()=>{
+ const local=chrome.storage.local,{studyToken,fullRetry}=await local.get(['studyToken','fullRetry'])
+ if(!studyToken)return
+ const names=local.getKeys?await local.getKeys():Object.keys(await local.get(null))
+ const keys=names.filter(k=>k.startsWith('retry:attempt:')).map(k=>k.slice(6))
+ if(fullRetry)await publish()
+ else if(keys.length)await publish(null,false,keys)
+ for(const k of names.filter(k=>k.startsWith('checkpoint:'))){
+  if(Date.now()-(await local.get(k))[k]?.at>=7*86400000)await local.remove(k)
+ }
+})
 chrome.runtime.onInstalled?.addListener(()=>publish(null,true))
+
+// Retain only verified, complete sections, never a partial score.
+chrome.runtime.onMessage.addListener((m,s,reply)=>{
+ if(m?.type!=='SCAN_CHECKPOINT')return
+ const id=SSCLearning.identity({url:m.url})
+ if(!id||id!==SSCLearning.identity({url:s.url})||!['CHSL','CGL','Selection Post','Other'].includes(m.category)){reply({});return}
+ const key='checkpoint:'+id+':'+m.category
+ const local=chrome.storage.local
+ async function handle(){
+  if(m.action==='clear'){await local.remove(key);return {}}
+  const prev=(await local.get(key))[key]
+  if(m.action==='read')return prev&&Date.now()-prev.at<7*86400000?prev:{}
+  if(m.action==='write'&&[25,50,75].includes(m.questions?.length)){
+   await local.set({[key]:{at:Date.now(),questions:m.questions}})
+  }
+  return {}
+ }
+ handle().then(reply,()=>reply({}));return true
+})

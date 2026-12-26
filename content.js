@@ -83,25 +83,39 @@
   function paperMeta(){const candidates=[...document.querySelectorAll('h1,h2,h3,h4,span,div,p,a')].filter(A.visible).map(A.text).filter(t=>t.length<200&&/^SSC\s+CHSL\b/i.test(t)&&/Tier[- ]?\s*(?:1|I)\b/i.test(t));const mockName=candidates.sort((a,b)=>Number(/held on/i.test(b))-Number(/held on/i.test(a))||a.length-b.length)[0]||null;const paperDate=mockName?.match(/Held On:\s*(\d{1,2}\s+[A-Za-z]+,?\s+\d{4})/i)?.[1]||null;return {mockName,paperDate};}
   const meta=()=>({extractedAt:new Date().toISOString(),pageTitle:document.title,url:state.url||currentUrl(),...paperMeta()});
   const adapter={sections:()=>tabs().map(([id])=>id),name:A.name,start,next,capture};
-  function snapshot(){return {running:state.running,message:state.message,data:state.data};}
+  function snapshot(){
+    const d=state.data
+    return {running:state.running,message:state.message,data:state.running&&d?{count:d.count,category:state.category}:d}
+  }
+  async function checkpoint(action,questions){
+    try{
+      const r=await chrome.runtime.sendMessage({type:'SCAN_CHECKPOINT',action,url:state.url,category:state.category,questions})
+      return r?.questions||[]
+    }catch{return []}
+  }
   async function run(){
     try{
       if(!state.enrich){const checked=await chrome.runtime.sendMessage({type:'CHECK_ATTEMPT',url:state.url});if(checked?.ok&&checked.duplicate){state.data=checked.data;state.message='Duplicate rejected: this completed attempt already exists. Use Enrich existing scan only to recover missing solutions.';return;}}
-      const report=await CHSLScanner.scan(adapter,{cancelled:()=>state.cancel,onProgress:questions=>{
-        state.data={...meta(),count:questions.length,expectedCount:100,complete:false,questions};
+      const resume=state.resume?await checkpoint('read'):[]
+      if(state.resume&&!resume.length)throw Error('No matching checkpoint. Check the selected exam or start a fresh scan.')
+      const metadata=meta()
+      const report=await CHSLScanner.scan(adapter,{resume,cancelled:()=>state.cancel,onProgress:async questions=>{
+        if(!state.enrich&&questions.length%25===0&&questions.length<100)await checkpoint('write',questions)
+        state.data={...metadata,category:state.category,count:questions.length,expectedCount:100,complete:false,questions};
         const q=questions.at(-1);state.message=`Scanning ${questions.length}/100\n${q.section} · Q${q.sectionQuestionNumber}`;
       }});
       state.data={...meta(),...report,category:state.category};
       state.message=report.complete?`Captured 100/100 questions (${state.category}).\nUnverified answers: ${report.unknownCorrectAnswers}; unverified results: ${report.unknownResults}.`:`Partial scan: ${report.count}/100.\n${report.error||'Scan incomplete.'}`;
-          if(report.complete){try{const saved=await chrome.runtime.sendMessage({type:'SAVE_MOCK',category:state.category,data:state.data});state.message+=saved?.ok?(saved.duplicate?'\nDuplicate rejected; existing history kept.':saved.updated?'\nExisting attempt enriched; no duplicate created.':'\nSaved to local '+state.category+' history.'):'\nHistory save failed; export JSON and import manually.';}catch(e){state.message+='\nHistory save failed; export JSON and import manually.';}}
+          if(report.complete){try{const saved=await chrome.runtime.sendMessage({type:'SAVE_MOCK',category:state.category,data:state.data});if(saved?.ok)await checkpoint('clear');state.message+=saved?.ok?(saved.duplicate?'\nDuplicate rejected; existing history kept.':saved.updated?'\nExisting attempt enriched; no duplicate created.':'\nSaved to local '+state.category+' history.'):'\nHistory save failed; export JSON and import manually.';}catch(e){state.message+='\nHistory save failed; export JSON and import manually.';}}
     }catch(e){state.message=`Scan stopped. ${e.message}`;}finally{state.running=false;}
   }
   chrome.runtime.onMessage.addListener((m,_sender,respond)=>{
     try{
       if(m?.type==='GET_SCAN_STATUS'){respond({ok:true,...snapshot()});return;}
       if(m?.type==='STOP_SCAN'){state.cancel=true;respond({ok:true,...snapshot()});return;}
-      if(m?.type==='AUTO_EXTRACT_TEST'||m?.type==='ENRICH_TEST'){
-        if(!state.running){state.running=true;state.cancel=false;state.enrich=m.type==='ENRICH_TEST';state.url=currentUrl();state.category=['CHSL','CGL','Selection Post','Other'].includes(m.category)?m.category:'Other';state.data=null;state.message='Locating four sections…';void run();}
+      if(['AUTO_EXTRACT_TEST','ENRICH_TEST','RESUME_SCAN'].includes(m?.type)){
+        if(!['CHSL','CGL','Selection Post','Other'].includes(m.category))throw Error('Choose the exam first.')
+        if(!state.running){state.resume=m.type==='RESUME_SCAN';state.running=true;state.cancel=false;state.enrich=m.type==='ENRICH_TEST';state.url=currentUrl();state.category=['CHSL','CGL','Selection Post','Other'].includes(m.category)?m.category:'Other';state.data=null;state.message='Locating four sections…';void run();}
         respond({ok:true,...snapshot()});return;
       }
       if(m?.type==='EXTRACT_TEST'){

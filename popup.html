@@ -1,39 +1,33 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Testbook AI Analyzer</title>
-  <style>
-    body { width: 330px; margin: 0; padding: 18px; font: 14px/1.5 system-ui, sans-serif; color: #172033; }
-    h1 { margin: 0 0 4px; font-size: 20px; }
-    p { margin: 0 0 14px; color: #596579; }
-    button { width: 100%; padding: 10px 12px; margin-top: 8px; border: 0; border-radius: 8px; cursor: pointer; font-weight: 600; }
-    #auto { background: #172033; color: white; }
-    #scan { background: #eef2f7; color: #172033; }
-    #export, #copy { background: #eef2f7; color: #172033; }
-    button:disabled { opacity: .55; cursor: not-allowed; }
-    #status { margin-top: 14px; padding: 10px; background: #f7f8fa; border-radius: 8px; white-space: pre-wrap; }
-  </style>
-</head>
-<body>
-  <h1>Testbook Analyzer · 0.8.0</h1>
-  <p id="cloud" style="margin:4px 0;color:#075f58"></p>
-  <button id="web" style="background:#0f766e;color:white">SSC Study · Connect or review ↗</button>
-  <details><summary>Manual pairing & retry</summary>
-  <input id="pin" type="password" placeholder="One-time pairing code">
-  <button id="connect">Pair and upload saved mocks</button>
-  <button id="retry">Sync uploads & exam labels</button></details>
-  <details><summary>Local tools</summary>
-  <button id="dashboard">Local history & backup</button></details>
-  <div id="scanner">
-  <p>Extract your completed mock (4 sections × 25).</p>
-  <label for="exam">Exam category for scan</label><select id="exam" style="width:100%;padding:7px"><option value="">Choose exam before scanning</option><option value="CHSL">SSC CHSL Tier-I</option><option>CGL</option><option>Selection Post</option><option>Other</option></select>
-  <button id="auto">Analyze full test</button>
-  <button id="enrich">Enrich existing scan (solutions)</button>
-  <button id="stop" disabled>Stop scan</button>
-  <button id="scan">Scan current question</button>
-  <button id="export" disabled>Export JSON</button>
-  <button id="copy" disabled>Copy AI analysis prompt</button>
-  <div id="status">Ready.</div></div>
-<script src="popup.js"></script></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SSC Study</title>
+<style>
+*{box-sizing:border-box}body{width:365px;margin:0;background:#f4f6f2;color:#173e38;font:14px/1.45 system-ui}
+header{background:#113f38;color:white;padding:17px 20px;display:flex;align-items:center;justify-content:space-between}
+b{font-size:18px}small{font-size:12px}section,details{padding:14px 18px;border-bottom:1px solid #dae4de}
+button,select,input{font:inherit;width:100%;border-radius:10px;border:1px solid #ccdcd4;padding:9px;background:white;color:inherit;margin-top:7px}
+button,summary{cursor:pointer;font-weight:600}button:disabled{opacity:.45;cursor:default}button:hover:enabled{border-color:#217464}
+#auto{color:white;background:#136254}#web{background:#d4f593}#status,#cloud,#receipt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#receipt{font-variant-numeric:tabular-nums;margin-top:6px;color:#175646}progress{width:100%;accent-color:#136254;margin:9px 0}
+#stop{color:#933917}label{font-weight:650}.pair{display:flex;gap:6px}p{margin:4px 0}
+</style></head><body>
+<header><b>◩ &nbsp; SSC Study</b><small>TESTBOOK &nbsp; / &nbsp; 1.0</small></header>
+<section id="scanner">
+<label for="exam">Completed mock · 4 × 25</label>
+<select id="exam"><option value="">Choose your exam</option><option value="CHSL">SSC CHSL Tier I</option><option>CGL</option><option>Selection Post</option><option>Other</option></select>
+<button id="auto">Analyse full mock</button>
+<button id="resume" hidden>Resume scan</button>
+<button id="stop" hidden>Stop and keep progress</button>
+<progress id="meter" max="100" value="0"></progress>
+<div role="status" id="status">Open a completed review with all questions visible.</div><div id="receipt"></div>
+</section>
+<section><div id="cloud" role="status"></div><button id="web">Open SSC Study ↗</button></section>
+<details><summary>Sync & pairing</summary>
+<button id="retry">Sync uploads & exam labels</button>
+<p>For first use, open Devices on the website. You can also enter a fresh code here.</p>
+<input id="pin" type="password" autocomplete="off" placeholder="One-time pairing code">
+<button id="connect">Pair and upload saved mocks</button></details>
+<details><summary>Scan tools & backups</summary>
+<div id="tools"><button id="enrich">Rescan for missing solutions</button><button id="scan">Read current question only</button>
+<div class="pair"><button id="export" disabled>Save JSON</button><button id="copy" disabled>Copy for tutor</button></div></div>
+<button id="dashboard">Local history & backup</button>
+<p>Use the website for synced review notes. Local history stays in this profile.</p></details>
+<script src="analytics.js"></script><script src="learning.js"></script><script src="popup.js"></script></body></html>
