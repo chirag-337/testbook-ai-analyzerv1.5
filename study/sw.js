@@ -1,4 +1,4 @@
-const id='study-07b'
+const id='study-071'
 self.oninstall=e=>e.waitUntil(caches.open(id).then(c=>c.addAll(['/','/style.css','/app.js','/analytics.js','/learning.js','/insights.js','/rpc.js'])).then(()=>self.skipWaiting()))
 self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==id).map(k=>caches.delete(k)))).then(()=>clients.claim()))
 self.onfetch=e=>{

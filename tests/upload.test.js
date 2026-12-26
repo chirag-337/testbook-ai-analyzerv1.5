@@ -12,7 +12,7 @@ ctx.studyRPC=async(t,op,c,cursor)=>{
 }
 ;(async()=>{
  await ctx.publish();assert.equal(uploads,0)
- await ctx.publish('code');await ctx.publish();assert.equal(uploads,1)
+ await ctx.publish('a'.repeat(24));await ctx.publish();assert.equal(uploads,1)
  storage['attempt:fixture'].updatedAt='2';await ctx.publish();assert.equal(uploads,2)
  console.log('Pair, complete mock upload, deduplication and enrichment passed')
 })().catch(e=>{console.error(e);process.exitCode=1})

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Testbook AI Analyzer \u2014 SSC Prep",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Local Chrome extension for extracting visible Testbook mock-test data.",
   "action": {
     "default_popup": "popup.html"
@@ -24,6 +24,15 @@
         "extractor.js",
         "scanner.js",
         "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://ssc-study-337.vercel.app/*"
+      ],
+      "js": [
+        "bridge.js"
       ],
       "run_at": "document_idle"
     }

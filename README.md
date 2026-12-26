@@ -1,12 +1,12 @@
-# SSC Study 0.7.0
+# SSC Study 0.7.1
 
 [Open SSC Study](https://ssc-study-337.vercel.app/) · personal, single-owner deployment.
 
 1. Export history from your old extension dashboard. Preserve the backup privately.
 2. In the [owner SQL editor](https://supabase.com/dashboard/project/ogkasburpwobohoowpso/sql/new) run `select study.code();` and paste the returned code into the website on your laptop. Each code grants full data access and expires after ten minutes or one use. Never share it.
-3. From Devices generate separate codes for the tablet website and Chrome extension. The tablet only needs a browser. Use trusted profiles only. Closing a tab does not erase cached records or sign you out.
+3. From Devices generate a code for the tablet website. The tablet only needs a browser. Use trusted profiles only. Closing a tab does not erase cached records or sign you out.
 4. Extract the repository ZIP. Replace the files inside the original unpacked extension folder, keeping manifest.json at its root. Reload the existing entry in chrome://extensions and refresh Testbook. For a new install choose Load unpacked on the folder containing manifest.json.
-5. In the popup open Cloud sync and pair. Completed scans are uploaded, including prior complete attempts. Import the old Export history JSON under Devices for legacy revision notes and partial attempts. Use the web app for new synced reviews. The original extension dashboard remains local and its edits do not sync back automatically.
+5. Refresh the website in the same laptop Chrome profile. Open Devices → Connect extension & upload mocks and confirm. For manual pairing use a fresh code in the popup. Completed scans are uploaded, including prior complete attempts. Import the old Export history JSON under Devices for legacy revision notes and partial attempts. Use the web app for new synced reviews. The original extension dashboard remains local and its edits do not sync back automatically.
 6. Check the sync status on each device before switching. Use Devices to resolve conflicts or back up. Review offline after one online load and sync. Cached data can be evicted. A paused free database must be resumed in Supabase. If a device is lost, revoke all access in the private owner SQL editor with `delete from study.devices;` and pair trusted devices again in cleared profiles. Revocation cannot erase offline copies.
 
 ## Scope
@@ -15,7 +15,7 @@ Only scan authorized completed reviews with four sections of 25. Single-owner da
 
 ## Development
 
-Static site deployed by vercel.json, shared analytics libraries and an IndexedDB cache. db/setup.sql is for a new empty Supabase project only. rpc.js contains a publishable key only. Forks must configure their own backend and URLs. Never ship a service role key. Run `node --test tests/{scanner,analytics,study,upload}.test.js` from the repo root in Bash. Other tests require a private export. Recheck the scan against Testbook after UI changes.
+Static site deployed by vercel.json, shared analytics libraries and an IndexedDB cache. db/setup.sql is for a new empty Supabase project only. rpc.js contains a publishable key only. Forks must configure their own backend and URLs. Never ship a service role key. Run `node --test tests/{scanner,analytics,study,upload,bridge}.test.js` from the repo root in Bash. Other tests require a private export. Recheck the scan against Testbook after UI changes.
 
 ## Historical notes for 0.3.0
 

@@ -1,6 +1,6 @@
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict')
 const elements={}, el=k=>elements[k]??={value:''}
-const ctx=vm.createContext({document:{querySelector:el,addEventListener(){}},window:{},navigator:{},localStorage:{device:'test'},setTimeout(){},alert:msg=>{throw Error(msg)}})
+const ctx=vm.createContext({document:{querySelector:el,addEventListener(){}},queueMicrotask,location:{origin:'https://ssc-study-337.vercel.app'},window:{addEventListener(){},postMessage(){}},navigator:{},localStorage:{device:'test'},setTimeout(){},alert:msg=>{throw Error(msg)}})
 for(const f of ['analytics.js','learning.js','insights.js','study/app.js'])vm.runInContext(fs.readFileSync(f,'utf8').replace(/^init\(\).catch.*$/m,''),ctx)
 const run=s=>vm.runInContext(s,ctx)
 ;(async()=>{

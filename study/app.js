@@ -53,6 +53,7 @@ async function sync(){
   statusEl.textContent=Object.values(rows).some(x=>x.conflict!==undefined)?'Conflict · Devices':left?'Pending':'Synced · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})
   if(left)setTimeout(sync,500)
   if(!dirty&&!active&&page!=='Devices')render()
+  if(page==='Devices')connectionPanel()
  }catch(e){statusEl.textContent='Retry · '+e.message}
  finally{busy=false}
 }
@@ -119,7 +120,8 @@ function render(){
  main.innerHTML+='<section><h2>Target · '+goal+'/200</h2><p>'+(d.score.latest==null?'Waiting for a complete CHSL mock':Math.max(0,goal-d.score.latest)+' marks to target')+'</p><input type="number" id="target" min="0" max="200" value="'+goal+'"> '+btn('Update target','goal')+'</section><section><h2>Review opportunities</h2><p>'+t.openWrong+' wrong × 2.5 + '+t.openSkipped+' skipped × 2 = '+t.openGap+' marks across all open CHSL misses. This total spans mocks.</p>'+d.topics.filter(x=>x.openGap).slice(0,8).map(x=>line(esc(x.topic),x.openGap+' marks · '+x.missTests+' mocks')).join('')+'</section>'
  }
  if(page==='Devices'){
- main.innerHTML='<h1>Devices & data</h1><section><h2>Pair another browser or extension</h2><p>Use one new code per device. Codes expire in ten minutes. Treat each code as private.</p>'+btn('Generate code','invite','primary')+' <code id="invite"></code><p>In Chrome, open the extension → Cloud sync → Pair and upload saved mocks. Use this website for synced revision.</p></section><section>'+btn('Sync now','sync')+' '+btn('Export backup','backup')+'<p>Restore a Study backup or import extension history. Existing keys are kept.</p><input type="file" id="restore" accept=".json"></section>'+Object.values(rows).filter(r=>r.conflict!==undefined).map(r=>'<section><b>'+esc(r.k)+'</b><p>Cloud · '+esc(JSON.stringify(r.v).slice(0,400))+'</p><p>Local · '+esc(JSON.stringify(r.conflict).slice(0,400))+'</p>'+btn('Keep local','local:'+r.k)+btn('Keep cloud','remote:'+r.k)+'</section>').join('')
+ queueMicrotask(connectionPanel)
+ main.innerHTML='<h1>Devices & data</h1><section id="extension"></section><section><h2>Pair another browser or extension</h2><p>Use one new code per device. Codes expire in ten minutes. Treat each code as private.</p>'+btn('Generate code','invite','primary')+' <code id="invite"></code><p>For manual pairing, use the extension’s Manual pairing & retry option. Use this website for synced revision.</p></section><section>'+btn('Sync now','sync')+' '+btn('Export backup','backup')+'<p>Restore a Study backup or import extension history. Existing keys are kept.</p><input type="file" id="restore" accept=".json"></section>'+Object.values(rows).filter(r=>r.conflict!==undefined).map(r=>'<section><b>'+esc(r.k)+'</b><p>Cloud · '+esc(JSON.stringify(r.v).slice(0,400))+'</p><p>Local · '+esc(JSON.stringify(r.conflict).slice(0,400))+'</p>'+btn('Keep local','local:'+r.k)+btn('Keep cloud','remote:'+r.k)+'</section>').join('')
  }
 }
 function start(items){
@@ -139,6 +141,13 @@ async function act(id){
  const code=$('#code').value.trim()
  if(!/^[a-f0-9]{24}$/.test(code))throw Error('Enter a fresh 24-character code')
  token=await studyRPC(code,'pair');localStorage.device=token;render();await sync();return
+ }
+ if(id==='linkExtension'){
+ const code=await studyRPC(token,'invite')
+ bridgeNotice='Confirm in Chrome to upload your completed mocks.'
+ connectionPanel()
+ window.postMessage({source:'ssc-study',type:'connect',code},location.origin)
+ return
  }
  if(id==='invite'){$('#invite').textContent=await studyRPC(token,'invite');return}
  if(id==='sync')return sync()
@@ -237,3 +246,23 @@ async function init(){
  if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')
 }
 init().catch(e=>statusEl.textContent=e.message)
+
+let extensionVersion='',bridgeNotice=''
+function connectionPanel(){
+ const box=$('#extension')
+ if(!box)return
+ const count=model().reports.length
+ box.innerHTML='<h2>Testbook extension</h2><p>'+count+' mocks in this dashboard · '+(extensionVersion?'Extension '+esc(extensionVersion)+' detected':'Extension not detected here')+'</p>'+
+ (extensionVersion?btn('Connect extension & upload mocks','linkExtension','primary'):'<p>On your laptop, install or reload the latest extension and refresh this page in the same Chrome profile. Tablets only need the website.</p><a href="https://github.com/chirag-337/testbook-ai-analyzerv1.5/archive/refs/heads/main.zip">Download extension ZIP</a>')+
+ '<p>'+esc(bridgeNotice)+'</p>'
+}
+window.addEventListener('message',async e=>{
+ if(e.source!==window||e.origin!==location.origin||e.data?.source!=='ssc-extension')return
+ if(e.data.type==='available')extensionVersion=e.data.detail
+ if(e.data.type==='result'){
+  bridgeNotice=e.data.detail
+  await sync()
+ }
+ connectionPanel()
+})
+window.postMessage({source:'ssc-study',type:'detect'},location.origin)

@@ -16,7 +16,10 @@ $('stop').onclick=async()=>{try{show(await send('STOP_SCAN'));}catch(e){status(e
 $('scan').onclick=async()=>{try{const r=await send('EXTRACT_TEST');manual=true;latest=r.data;status(`Captured ${latest.count} visible question(s).`);$('export').disabled=!latest.count;$('copy').disabled=!latest.count;}catch(e){status(e.message);}};
 $('export').onclick=async()=>{if(!latest?.count)return;const url=URL.createObjectURL(new Blob([JSON.stringify(latest,null,2)],{type:'application/json'}));try{await chrome.downloads.download({url,filename:`testbook-${latest.complete?'complete':'partial'}-${Date.now()}.json`,saveAs:true});}catch(e){status(e.message);}finally{setTimeout(()=>URL.revokeObjectURL(url),30000);}};
 $('copy').onclick=async()=>{if(!latest?.count)return;try{await navigator.clipboard.writeText(['Analyze this completed SSC CHSL mock attempt. Separate correct, incorrect, skipped and unknown statuses. Use +2/-0.5 scoring only where results are verified. Report coverage and missing records; do not infer missing results. Identify weak topics and likely error causes (label them hypotheses), and prioritize revision. Flag visual questions that need manual inspection.','',JSON.stringify(latest,null,2)].join('\n'));status('Copied AI analysis prompt. Paste it into ChatGPT.');}catch(e){status(e.message);}};
-void poll();setInterval(poll,1200);
+chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>{
+ if(!/^https:\/\/(?:[^/]+\.)?testbook\.com\//i.test(tab?.url||'')){$('scanner').hidden=true;return}
+ void poll();setInterval(poll,1200)
+})
 
 $("dashboard").onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL("dashboard.html")});
 
@@ -24,6 +27,7 @@ $('enrich').onclick=async()=>{try{manual=false;show(await send('ENRICH_TEST'));}
 
 $('web').onclick=()=>chrome.tabs.create({url:'https://ssc-study-337.vercel.app/'})
 async function upload(pair){
+ if(pair&&!$('pin').value.trim())return $('cloud').textContent='Enter a code first'
  $('cloud').textContent='Connecting…'
  try{
  const r=await chrome.runtime.sendMessage({type:'STUDY_UPLOAD',code:pair?$('pin').value.trim():null})
@@ -33,4 +37,10 @@ async function upload(pair){
 }
 $('connect').onclick=()=>upload(true)
 $('retry').onclick=()=>upload(false)
-chrome.storage.local.get('cloudStatus').then(d=>$('cloud').textContent=d.cloudStatus||'Unpaired · local scans only')
+async function showCloud(){
+ const d=await chrome.storage.local.get(null)
+ const count=Object.entries(d).filter(([k,v])=>k.startsWith('attempt:')&&v?.questions).length
+ $('cloud').textContent=(d.cloudStatus||'Unpaired · open SSC Study → Devices')+' · '+count+' local attempts'
+}
+showCloud()
+chrome.storage.onChanged.addListener((c,area)=>{if(area==='local')showCloud()})

@@ -22,13 +22,14 @@ function publish(code){
   const local=chrome.storage.local,d=await local.get(null)
   let token=d.studyToken
   if(code){
+   if(!/^[a-f0-9]{24}$/.test(code))return 'Invalid code · generate a fresh code in Devices'
    token=await studyRPC(code,'pair')
    await local.set({studyToken:token,cloudStatus:'Paired · syncing'})
   }
   if(!token)return 'Pair with SSC Study first'
   const sent=d.sent||{}
   for(const [name,v] of Object.entries(d)){
-   if(!name.startsWith('attempt:')||!v.id||!v.complete)continue
+   if(!name.startsWith('attempt:')||!v.id||!(v.complete===true||SSCLearning.complete(v)))continue
    const stamp=v.updatedAt||v.savedAt||v.extractedAt||'original'
    if(sent[v.id]?.stamp===stamp)continue
    const k='mock:'+v.id
@@ -44,7 +45,7 @@ function publish(code){
    await local.set({sent})
   }
   const count=Object.values(sent).filter(x=>x.conflict).length
-  const msg='Paired · '+Object.keys(sent).length+' processed'+(count?' · '+count+' existing cloud versions preserved':'')
+  const msg='Connected · '+(Object.keys(sent).length-count)+' upload receipts'+(count?' · '+count+' existing cloud versions preserved':'')
   await local.set({cloudStatus:msg})
   return msg
  }
@@ -56,7 +57,9 @@ function publish(code){
  return uploading
 }
 chrome.runtime.onMessage.addListener((m,s,respond)=>{
- if(m.type!=='STUDY_UPLOAD'||s.url!==chrome.runtime.getURL('popup.html'))return
+ const popup=m?.type==='STUDY_UPLOAD'&&s.url===chrome.runtime.getURL('popup.html')
+ const site=m?.type==='STUDY_CONNECT'&&s.origin==='https://ssc-study-337.vercel.app'&&s.frameId===0&&/^[a-f0-9]{24}$/.test(m.code)
+ if(!popup&&!site)return
  publish(m.code).then(message=>respond({message}));return true
 })
 chrome.storage.onChanged?.addListener((changes,area)=>{
